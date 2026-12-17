@@ -14,6 +14,7 @@ from serve.api.grammar import engine_key, grammar_spec  # noqa: E402
 from serve.config import GRAMMAR_DEFAULT, build_parser, grammar_words  # noqa: E402
 from serve.engine.mock import MockEngine  # noqa: E402
 from serve.engine.process import ProcessEngine  # noqa: E402
+from serve.models import dialect_for  # noqa: E402
 from serve.frontend import ChatTemplate  # noqa: E402
 from serve.handler import serve  # noqa: E402
 from serve.service import Service  # noqa: E402
@@ -319,6 +320,19 @@ class GrammarOn(Fixture, unittest.TestCase):
                       {"_grammar": {"kind": "json_object"}, "reasoning_max_tokens": 5}, threading.Event()))
         self.assertEqual(len(eng3.requests), 2)
         self.assertNotIn("_gprompt", eng3.requests[1][1])
+
+
+class TextOrObjectParameter(unittest.TestCase):
+    def test_marked_only_for_a_model_that_writes_both_alike(self):
+        stop = {"type": "object", "required": ["type"], "properties": {"type": {"const": "stop"}}}
+        union = {"anyOf": [{"type": "string"}, stop]}
+        tool = {"name": "SendMessage", "parameters": {"type": "object", "properties": {"m": union}}}
+        tok = ByteTokenizer()
+        svc = Service(MockEngine(tok, "ok"), tok, ChatTemplate.from_file(ROOT / "serve/chat_template.jinja"), grammar=True)
+        for arch, sent in (("qwen4exp", ("stop",)), ("deepseek41", union)):
+            svc.dialect = dialect_for(arch)
+            g = svc.grammar_for([tool], None, [tool], None)
+            self.assertEqual(g["tools"][0]["function"]["parameters"]["properties"]["m"], sent, arch)
 
 
 class EngineWithoutTheFlag(unittest.TestCase):
