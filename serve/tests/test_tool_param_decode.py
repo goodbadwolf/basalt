@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from serve.frontend import OutputParser, parse_tool_call  # noqa: E402
+from serve.tool_calls import mark_text_or_object  # noqa: E402
 
 NULLABLE = {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 1000}, {"type": "null"}]}
 TOOL = {"name": "write_note", "parameters": {"type": "object", "properties": {
@@ -158,6 +159,46 @@ class UnionParameters(unittest.TestCase):
             events += p.finish()
             streamed = "".join(e.text for e in events if e.kind == "tool_args")
             self.assertEqual(json.loads(streamed), {"name": "123", "every": 8}, step)
+
+
+TEXT = {"type": "string"}
+STOP = {"type": "object", "required": ["type"], "properties": {"type": {"const": "stop"}}}
+REPLY = {"type": "object", "required": ["type"], "properties": {"type": {"const": "reply"}}}
+
+
+def send(message, **properties):
+    return {"name": "SendMessage", "parameters": {"type": "object", "properties": {"message": message, **properties}}}
+
+
+class TextOrObject(unittest.TestCase):
+    """Claude Code's SendMessage: `message` is plain text, or an object whose `type` is one of a few."""
+    TOOL = {**send({"default": "", "anyOf": [TEXT, {"anyOf": [STOP, REPLY]}]}), "description": 'Not a "$ref".'}
+
+    def test_only_an_object_with_a_listed_type_is_decoded(self):
+        for value, want in (("a\n\n## b", None), ("42", None), ("null", None), ("{", None), ('"quoted"', None), ("[1]", None),
+                            ('{"type": "module"}', None), ('{"type": "stop"} ends it', None),
+                            ('{"type": "stop"}', {"type": "stop"}), ('{\n  "id": 7,\n  "type": "reply"\n}', {"id": 7, "type": "reply"})):
+            text = f"<tool_call>\n<function=SendMessage>\n<parameter=message>\n{value}\n</parameter>\n</function>\n</tool_call>"
+            want = {"message": value if want is None else want}
+            for stream, step in ((True, 1), (True, len(text)), (False, len(text))):
+                p = OutputParser(thinking=False, tools=[self.TOOL], stream_tools=stream)
+                events = [e for i in range(0, len(text), step) for e in p.feed(text[i:i + step])] + p.finish()
+                self.assertEqual([e.call.arguments for e in events if e.kind == "tool_call"], [want])
+                if stream:
+                    self.assertEqual(json.loads("".join(e.text for e in events if e.kind == "tool_args")), want)
+
+    def test_which_parameters_are_marked(self):
+        before = json.dumps(self.TOOL)
+        self.assertEqual(mark_text_or_object([self.TOOL]), [{**self.TOOL, **send(("stop", "reply"))}])
+        self.assertEqual(json.dumps(self.TOOL), before)
+        self.assertEqual(mark_text_or_object(None), [])
+        for tool in (send({"anyOf": [{"type": "string", "enum": ["a"]}, STOP]}), send({"anyOf": [TEXT, STOP, {"type": "null"}]}),
+                     send({"anyOf": [TEXT, STOP, {"type": "object"}]}), send({"anyOf": [TEXT, {**STOP, "required": []}]}),
+                     send({"anyOf": [{"type": ["string", "null"]}, STOP]}), send({"anyOf": [TEXT, {**STOP, "type": ["object", "null"]}]}),
+                     send({"anyOf": [TEXT]}), send({"anyOf": []}), send(TEXT), send(True), {"name": "SendMessage"}, {"name": "SendMessage", "parameters": {"properties": [1]}},
+                     {**send({"anyOf": [TEXT, STOP]}), "name": "other"},
+                     send({"anyOf": [TEXT, STOP]}, other={"$ref": "#/properties/message/anyOf/1"})):
+            self.assertEqual(mark_text_or_object([tool]), [tool])
 
 
 class RepeatedNonStringParameters(unittest.TestCase):

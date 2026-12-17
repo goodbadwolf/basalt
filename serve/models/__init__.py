@@ -38,6 +38,7 @@ class Dialect:
     marked_controls: tuple[str, ...] = ()   # control tokens the reply parser reads by id, as the Detokenizer's marks
     thinks_in_blocks = False                # its thinking is a block of its reply: the grammar is told when it is off
     grammar_bans_thinking = False           # thinking off: a request's grammar is told, so its think tag never opens
+    marks_text_or_object = False            # a call writes text and JSON alike (tool_calls.mark_text_or_object)
     minimal_effort = False                  # the template has a `minimal` level (else minimal is thinking off)
     none_effort = False                     # the template has a `none` level that still opens a short thinking block
     # what the model's template does with a conversation, as llama.cpp's /props `chat_template_caps` names it

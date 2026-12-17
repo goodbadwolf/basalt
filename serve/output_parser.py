@@ -6,7 +6,8 @@ import re
 
 from serve.tool_calls import (CALL_END, CALL_START, FUNC_START, PARAM_END, THINK_END, THINK_QUOTE_WINDOW, Event,
                               ToolCall, _APOSTROPHE, _DQUOTE, _QUOTE_OPENERS, _decode_param, _param_end_info,
-                              _tail, _text_kinds, _tool_properties, call_end, hold_back, parse_tool_call)
+                              _tail, _text_kinds, _tool_properties, call_end, hold_back, mark_text_or_object,
+                              parse_tool_call)
 
 
 class JsonPrefix:
@@ -290,7 +291,7 @@ class OutputParser(CodeTracker):
         # all the same (the state is "content"), so a turn that ends on its call is not closed and written again.
         self.think_open = False      # a call ended the thinking before its `</think>`
         self.rtail = ""              # the last reasoning characters sent (the mention check's context)
-        self.schemas = {t.get("name"): t for t in tools or []}
+        self.schemas = {t.get("name"): t for t in mark_text_or_object(tools)}
         # stream_tools: also report a call while it is written ("tool_start", "tool_args" pieces) before "tool_call"
         self.stream_tools = stream_tools
         self._reset_track()          # code fence, current line, backtick runs, indented-block state, double quotes

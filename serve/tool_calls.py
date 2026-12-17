@@ -299,9 +299,32 @@ def _decode_param(value: str, schema) -> object:
     if text:
         return None if null and value.strip() == "null" else value
     try:
-        return json.loads(value)
+        obj = json.loads(value)
     except ValueError:
         return value
+    if isinstance(schema, tuple):
+        return obj if isinstance(obj, dict) and obj.get("type") in schema else value
+    return obj
+
+
+def mark_text_or_object(tools) -> list[dict]:
+    """The tools, with the schema of each SendMessage (Claude Code) parameter that takes plain text or an object with a
+    fixed `type` replaced by a tuple of those types. The grammar reads that as free text, and _decode_param() then tells
+    such an object from the text. A tool with a $ref is left alone: the reference may lead into the parameter."""
+    tools = json.loads(json.dumps(tools or []))
+    for tool in tools:
+        props = (tool.get("parameters") or {}).get("properties")
+        for name, schema in props.items() if isinstance(props, dict) and tool.get("name") == "SendMessage" else ():
+            try:
+                text, *objects = schema["anyOf"]
+                types = [s["type"] == "object" and "type" in s["required"] and s["properties"]["type"]["const"]
+                         for o in objects for s in o.get("anyOf", [o])]
+                if (types and all(types) and text["type"] == "string" and text.keys() <= {"type", "description"}
+                        and '"$ref"' not in json.dumps(tool)):
+                    props[name] = tuple(types)
+            except Exception:       # any other schema
+                pass
+    return tools
 
 
 def _deref(root: dict, schema):

@@ -9,6 +9,7 @@ import time
 from serve.engine.errors import EngineDied, EngineStartError, EngineStuck, GpuBusy, WakeBlocked
 from serve.util import vram
 from serve.api.grammar import grammar_spec, unenforced
+from serve.tool_calls import mark_text_or_object
 from serve.config import more_samplers_on
 from serve.service_core import Outcome, RamShort
 
@@ -308,6 +309,7 @@ class ServiceLoad:
         """The engine request's `grammar` value (api.grammar.grammar_spec); None when the engine cannot take it."""
         if not self.grammar_engine:
             return None
+        tools = mark_text_or_object(tools) if self.dialect.marks_text_or_object else tools
         return grammar_spec(self.grammar, tools, tool_choice, raw_tools, response_format)
 
     def load(self):
