@@ -83,6 +83,8 @@ void ExpertTier::tune_share(size_t card) {
         return;
     }
 
+    best.launch_rows = 1024;
+    best.reduce_primary = false;
     shares_[card].reset();
     auto share = std::make_unique<prefill::PeerShare>();
     std::string ignore;
